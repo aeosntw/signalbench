@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Signalbench — AI Proxy Benchmark</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+
+<div class="app">
+
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark">◈</span>
+      <span class="brand-name">Signalbench</span>
+      <span class="brand-tag">AI proxy benchmark console</span>
+    </div>
+    <nav class="tabs">
+      <button class="tab active" data-view="live">Live Run</button>
+      <button class="tab" data-view="settings">Settings</button>
+      <button class="tab" data-view="reports">Reports</button>
+    </nav>
+    <div class="conn">
+      <span id="wsDot" class="dot dot-off"></span>
+      <span id="wsLabel">connecting…</span>
+    </div>
+  </header>
+
+  
+  <section id="view-live" class="view active">
+
+    <div class="run-controls">
+      <div class="model-picker">
+        <button id="fetchModelsBtn" class="btn btn-ghost">Fetch /v1/models</button>
+        <div id="modelList" class="model-list">
+          <span class="hint">Fetch models from your proxy, or leave empty to auto-discover &amp; run all at start time.</span>
+        </div>
+      </div>
+      <div class="run-actions">
+        <button id="startBtn" class="btn btn-primary">▶ Start Benchmark</button>
+        <button id="stopBtn" class="btn btn-danger" disabled>■ Stop</button>
+        <span id="runStatus" class="run-status">idle</span>
+        <span id="modeBadge" class="run-status">mode: —</span>
+      </div>
+    </div>
+
+    <div id="modelCards" class="model-cards">
+      <div class="empty-state">
+        <p>No run in progress.</p>
+        <p class="muted">Configure your proxy &amp; judge in <strong>Settings</strong>, optionally pick models above, then start a benchmark.</p>
+      </div>
+    </div>
+
+    <div class="log-panel">
+      <div class="log-header">
+        <span>Run log</span>
+        <button id="clearLogBtn" class="btn btn-tiny">Clear</button>
+      </div>
+      <div id="logBody" class="log-body"></div>
+    </div>
+
+  </section>
+
+  
+  <section id="view-settings" class="view">
+    <form id="settingsForm" class="settings-grid">
+
+      <fieldset class="panel">
+        <legend>AI Proxy under test</legend>
+        <label>Base URL <span class="hint">(OpenAI-compatible, e.g. http://localhost:8080/v1)</span>
+          <input type="text" id="proxyBaseUrl" placeholder="http://localhost:8080/v1" />
+        </label>
+        <label>API Key
+          <input type="password" id="proxyApiKey" placeholder="sk-..." />
+        </label>
+      </fieldset>
+
+      <fieldset class="panel">
+        <legend>Fact-check judge model</legend>
+        <label>Mode
+          <select id="judgeMode">
+            <option value="cloud">Cloud API</option>
+            <option value="local">Local model (e.g. Ollama / LM Studio)</option>
+          </select>
+        </label>
+        <label>Base URL
+          <input type="text" id="judgeBaseUrl" placeholder="https://api.anthropic.com/v1 or http://localhost:11434/v1" />
+        </label>
+        <label>API Key <span class="hint">(blank for most local servers)</span>
+          <input type="password" id="judgeApiKey" placeholder="sk-ant-..." />
+        </label>
+        <label>Model
+          <input type="text" id="judgeModelName" placeholder="claude-sonnet-4-6 / gpt-4o-mini / llama3.1" />
+        </label>
+      </fieldset>
+
+      <fieldset class="panel">
+        <legend>Run behavior</legend>
+        <label>Max consecutive stream failures before skipping a model
+          <input type="number" id="maxStreamFail" min="1" max="10" />
+        </label>
+        <label>Max consecutive timeline misses before locking knowledge cutoff
+          <input type="number" id="maxDateFail" min="1" max="10" />
+        </label>
+        <label>Per-request timeout (ms)
+          <input type="number" id="reqTimeout" min="1000" step="1000" />
+        </label>
+        <label class="checkbox-row">
+          <input type="checkbox" id="includeLongTps" />
+          Include optional long-form question for sustained TPS
+        </label>
+        <label>Temperature
+          <input type="number" id="temperature" min="0" max="2" step="0.1" />
+        </label>
+      </fieldset>
+
+      <fieldset class="panel">
+        <legend>Rate limiting (HTTP 429)</legend>
+        <p class="hint" style="margin:0 0 10px;">429s never count toward the stream-failure threshold above. Instead the run waits and retries automatically.</p>
+        <label>Retry attempts (Y)
+          <input type="number" id="rateLimitRetries" min="0" max="20" />
+        </label>
+        <label>Retry delay (ms)
+          <input type="number" id="rateLimitRetryDelayMs" min="1000" step="1000" />
+          <span class="hint">Used unless the proxy sends a longer Retry-After header.</span>
+        </label>
+      </fieldset>
+
+      <fieldset class="panel">
+        <legend>Request mode</legend>
+        <label>Where requests are made from
+          <select id="requestMode">
+            <option value="server">Server-side (Node) — default</option>
+            <option value="browser">Browser (direct) — inspect raw traffic in DevTools</option>
+          </select>
+        </label>
+        <p class="hint" style="margin:0;">
+          Browser mode makes the proxy and judge requests directly from this tab via <code>fetch()</code>,
+          so you can open DevTools → Network and see the exact raw request/response bodies and streaming
+          chunks yourself. Requires the proxy/judge endpoints to send CORS headers allowing this origin
+          (<code id="originHint"></code>). Live-view rendering works the same either way; results are still
+          saved to Reports.
+        </p>
+      </fieldset>
+
+      <div class="settings-actions">
+        <button type="submit" class="btn btn-primary">Save settings</button>
+        <span id="settingsSavedMsg" class="hint"></span>
+      </div>
+    </form>
+  </section>
+
+  
+  <section id="view-reports" class="view">
+    <div class="reports-layout">
+      <div class="reports-list-panel panel">
+        <div class="panel-title">Past reports</div>
+        <div id="reportsList" class="reports-list"></div>
+      </div>
+      <div id="reportDetail" class="report-detail panel">
+        <div class="empty-state"><p>Select a report to view its results.</p></div>
+      </div>
+    </div>
+  </section>
+
+</div>
+
+
+<div id="qModalOverlay" class="modal-overlay">
+  <div class="modal-box">
+    <div class="modal-head">
+      <span id="qModalTitle">Question</span>
+      <button id="qModalClose" class="btn btn-tiny">✕ Close</button>
+    </div>
+    <div class="modal-body">
+      <div class="modal-row"><div class="modal-label">Prompt</div><div id="qModalPrompt" class="modal-text"></div></div>
+      <div class="modal-row"><div class="modal-label">Raw response</div><div id="qModalResponse" class="modal-text mono"></div></div>
+      <div id="qModalJudgeRow" class="modal-row"><div class="modal-label">Judge verdict</div><div id="qModalJudge" class="modal-text"></div></div>
+      <div id="qModalErrorRow" class="modal-row"><div class="modal-label">Error</div><div id="qModalError" class="modal-text mono"></div></div>
+      <div class="modal-meta" id="qModalMeta"></div>
+    </div>
+  </div>
+</div>
+
+<script src="/shared/modelClient.js"></script>
+<script src="/shared/judgeClient.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>
